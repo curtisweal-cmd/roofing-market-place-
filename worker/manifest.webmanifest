@@ -1,0 +1,32 @@
+{
+  "id": "../?app=worker",
+  "name": "RoofLink Worker",
+  "short_name": "RoofLink Worker",
+  "description": "Find roofing work, apply to jobs and manage your worker profile.",
+  "start_url": "../?app=worker&mode=signup",
+  "scope": "../",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0e1510",
+  "theme_color": "#0e1510",
+  "icons": [
+    {
+      "src": "../icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
