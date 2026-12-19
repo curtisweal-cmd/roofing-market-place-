@@ -30,7 +30,8 @@ const pages={
 const TRADE={flat_roofing:'Flat roofing',shingling:'Shingling'},SITE={residential:'Residential',commercial:'Commercial'};
 const APPSTAT={submitted:'Submitted',reviewing:'Reviewing',accepted:'Accepted',declined:'Declined',withdrawn:'Withdrawn'};
 const ACTIVE=['submitted','reviewing','accepted'];
-let user=null,me=null,wp=null,cp=null,page='dashboard',authMode='signin',signupRole='worker',recovering=false;
+const appRole=new URLSearchParams(location.search).get('app');
+let user=null,me=null,wp=null,cp=null,page='dashboard',authMode='signup',signupRole=(appRole==='company'?'company':'worker'),recovering=false;
 let mfaChallenge=null,mfaFactors=[],mfaEnrollment=null,isAdmin=false,adminData=null,adminTab='companies';
 let jobs=[],apps=[],tickets=[],requests=[],msgs=[],applicantProfiles={},invites=[],leads=[],replies={},photoUrls={},foundWorkers=null;
 
