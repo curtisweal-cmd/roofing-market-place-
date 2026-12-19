@@ -115,7 +115,7 @@ function accountBar(){
 }
 
 function mfaChallengePage(){
-  return '<div class="card"><h2>Two-step verification</h2><p class="muted">Open your authenticator app, choose the RoofLink entry, and enter its current six-digit code.</p><form id="mfaLoginForm" class="formgrid"><div class="field full"><label for="mfaLoginCode">6-digit authenticator code</label><input id="mfaLoginCode" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div><div class="field full"><button class="btn primary">Verify and continue</button></div></form><p class="muted">If you cannot access your authenticator, contact RoofLink support before changing devices.</p></div>';
+  return '<div class="card"><h2>Two-step verification</h2><p class="muted">Open your authenticator app, choose the RoofLink entry, and enter its current six-digit code.</p><form id="mfaLoginForm" class="formgrid"><div class="field full"><label for="mfaLoginCode">6-digit authenticator code</label><input id="mfaLoginCode" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div><div class="field full"><button class="btn primary">Verify and continue</button></div></form><p class="muted">If you cannot access your authenticator, sign out and contact RoofLink support before changing devices.</p><button class="btn ghost" id="mfaLogout" type="button">Log out</button></div>';
 }
 function securityPage(){
   const verified=mfaFactors.filter(f=>f.status==='verified');
@@ -142,6 +142,7 @@ async function verifyMfa(factorId,code){
   if(error)throw error;
 }
 function bindMfa(){
+  const logout=$('#mfaLogout');if(logout)logout.onclick=async()=>{mfaChallenge=null;await sb.auth.signOut();render()};
   const login=$('#mfaLoginForm');if(login)login.onsubmit=async e=>{e.preventDefault();const btn=login.querySelector('button');btn.disabled=true;try{await verifyMfa(mfaChallenge.id,new FormData(login).get('code'));mfaChallenge=null;toast('Authenticator verified');await refresh()}catch(err){fail(err,'Code not accepted')}finally{btn.disabled=false}};
   const enroll=$('#mfaEnrollForm');if(enroll)enroll.onsubmit=async e=>{e.preventDefault();const btn=enroll.querySelector('button.primary');btn.disabled=true;try{await verifyMfa(mfaEnrollment.id,new FormData(enroll).get('code'));mfaEnrollment=null;await loadMfaFactors();toast('Authenticator protection enabled');await refresh()}catch(err){fail(err,'Could not verify authenticator code')}finally{btn.disabled=false}};
   const start=$('#startMfaEnroll');if(start)start.onclick=startMfaEnroll;
