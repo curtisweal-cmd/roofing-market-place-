@@ -191,4 +191,59 @@ with check ((select auth.uid()) = recipient_id);
 create policy "company reads own subscription" on public.company_subscriptions
 for select to authenticated using (company_id = (select auth.uid()));
 
+
+-- Prevent clients from self-verifying workers, tickets, or companies, and
+-- from forging initial application / quote states.
+create or replace function public.protect_moderated_fields()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    if tg_table_name = 'worker_profiles' and new.profile_verified is distinct from false then
+      raise exception 'Worker verification is managed by RoofLink';
+    elsif tg_table_name = 'worker_safety_tickets'
+      and new.verification_status not in ('unverified', 'pending') then
+      raise exception 'Safety ticket verification is managed by RoofLink';
+    elsif tg_table_name = 'company_profiles' and new.verified is distinct from false then
+      raise exception 'Company verification is managed by RoofLink';
+    elsif tg_table_name = 'applications' and tg_op = 'INSERT'
+      and new.status <> 'submitted' then
+      raise exception 'Applications must start as submitted';
+    elsif tg_table_name = 'quote_requests' and tg_op = 'INSERT'
+      and new.status <> 'submitted' then
+      raise exception 'Quote requests must start as submitted';
+    end if;
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists worker_profiles_protect_verification on public.worker_profiles;
+create trigger worker_profiles_protect_verification
+before insert or update on public.worker_profiles
+for each row execute function public.protect_moderated_fields();
+
+drop trigger if exists safety_tickets_protect_verification on public.worker_safety_tickets;
+create trigger safety_tickets_protect_verification
+before insert or update on public.worker_safety_tickets
+for each row execute function public.protect_moderated_fields();
+
+drop trigger if exists company_profiles_protect_verification on public.company_profiles;
+create trigger company_profiles_protect_verification
+before insert or update on public.company_profiles
+for each row execute function public.protect_moderated_fields();
+
+drop trigger if exists applications_protect_initial_status on public.applications;
+create trigger applications_protect_initial_status
+before insert on public.applications
+for each row execute function public.protect_moderated_fields();
+
+drop trigger if exists quote_requests_protect_initial_status on public.quote_requests;
+create trigger quote_requests_protect_initial_status
+before insert on public.quote_requests
+for each row execute function public.protect_moderated_fields();
+
 commit;
