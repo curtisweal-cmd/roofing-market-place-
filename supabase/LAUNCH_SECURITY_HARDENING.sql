@@ -1,10 +1,43 @@
 -- RoofLink launch security hardening
--- Run AFTER schema.sql and SECURITY_PATCH.sql in Supabase SQL Editor.
--- Safe to re-run: policies and trigger are dropped before replacement.
+-- Run AFTER schema.sql and SECURITY_PATCH.sql in the Supabase SQL Editor.
+-- Safe to re-run: every policy and trigger created here is dropped first.
+
+-- Prevent users from self-verifying worker or company accounts.
+-- Trusted server/admin operations (where auth.uid() is null) may still update these flags.
+create or replace function public.prevent_client_verification_changes()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if auth.uid() is not null then
+    if tg_table_name = 'worker_profiles'
+       and new.profile_verified is distinct from old.profile_verified then
+      raise exception 'Worker verification can only be changed by an authorized administrator';
+    end if;
+    if tg_table_name = 'company_profiles'
+       and new.verified is distinct from old.verified then
+      raise exception 'Company verification can only be changed by an authorized administrator';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_worker_profile_verification on public.worker_profiles;
+create trigger protect_worker_profile_verification
+before update on public.worker_profiles
+for each row execute function public.prevent_client_verification_changes();
+
+drop trigger if exists protect_company_profile_verification on public.company_profiles;
+create trigger protect_company_profile_verification
+before update on public.company_profiles
+for each row execute function public.prevent_client_verification_changes();
 
 -- Companies may see applicant worker profile data only while the application
 -- is active. Customers never receive worker-profile access.
 drop policy if exists "company sees applicants worker profiles" on public.worker_profiles;
+drop policy if exists "company sees active applicants worker profiles" on public.worker_profiles;
 create policy "company sees active applicants worker profiles"
 on public.worker_profiles for select
 using (
@@ -34,6 +67,7 @@ with check (
 -- Workers can apply only as worker accounts, to open jobs, and only to a
 -- trade they have selected on their private worker profile.
 drop policy if exists "worker submits own application" on public.applications;
+drop policy if exists "worker submits eligible applications" on public.applications;
 create policy "worker submits eligible applications"
 on public.applications for insert
 with check (
@@ -56,9 +90,11 @@ with check (
   )
 );
 
--- A quote request must be created by a customer account. It remains private
--- to that customer until a future explicit company-assignment workflow exists.
+-- Quote requests remain private to their customer until an explicit
+-- company-assignment workflow is implemented.
 drop policy if exists "customer manages own quote requests" on public.quote_requests;
+drop policy if exists "customer reads own quote requests" on public.quote_requests;
+drop policy if exists "customer creates own quote requests" on public.quote_requests;
 create policy "customer reads own quote requests"
 on public.quote_requests for select
 using (
@@ -82,6 +118,8 @@ with check (
 -- A declined or withdrawn application no longer grants inbox access.
 drop policy if exists "matched participants read messages" on public.messages;
 drop policy if exists "matched sender creates messages" on public.messages;
+drop policy if exists "active matched participants read messages" on public.messages;
+drop policy if exists "active matched sender creates messages" on public.messages;
 create policy "active matched participants read messages"
 on public.messages for select
 using (
@@ -122,5 +160,5 @@ with check (
 );
 
 -- No broad profile SELECT policy is created. Customers cannot browse worker
--- profiles, and company access to profiles remains limited to the worker_profiles
--- row granted above. Do not add a public SELECT policy to public.profiles.
+-- profiles, and company access remains limited to eligible applicants.
+-- Do not add a public SELECT policy to public.profiles.
