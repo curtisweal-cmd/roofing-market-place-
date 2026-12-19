@@ -126,6 +126,10 @@ on public.worker_profiles for insert
 with check (
   auth.uid() = user_id
   and profile_verified = false
+  and exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.role = 'worker'
+  )
 );
 
 create policy "worker updates own profile"
@@ -150,6 +154,10 @@ on public.company_profiles for insert
 with check (
   auth.uid() = user_id
   and verified = false
+  and exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.role = 'company'
+  )
 );
 
 create policy "company updates own profile"
