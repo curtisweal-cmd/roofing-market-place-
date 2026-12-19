@@ -31,6 +31,7 @@ const TRADE={flat_roofing:'Flat roofing',shingling:'Shingling'},SITE={residentia
 const APPSTAT={submitted:'Submitted',reviewing:'Reviewing',accepted:'Accepted',declined:'Declined',withdrawn:'Withdrawn'};
 const ACTIVE=['submitted','reviewing','accepted'];
 let user=null,me=null,wp=null,cp=null,page='dashboard',authMode='signin',signupRole='worker',recovering=false;
+let mfaChallenge=null,mfaFactors=[],mfaEnrollment=null;
 let jobs=[],apps=[],tickets=[],requests=[],msgs=[],applicantProfiles={};
 
 const $=s=>document.querySelector(s);
@@ -90,7 +91,21 @@ async function loadData(){
     msgs=m.data||[];
   }
 }
-async function refresh(){await loadMe();await loadData();render()}
+async function refresh(){
+  if(user){
+    const [{data:level,error:levelError},{data:factors,error:factorsError}]=await Promise.all([
+      sb.auth.mfa.getAuthenticatorAssuranceLevel(),sb.auth.mfa.listFactors()
+    ]);
+    if(levelError)return fail(levelError,'Could not check sign-in security');
+    if(!factorsError)mfaFactors=factors.totp||[];
+    if(level&&level.currentLevel==='aal1'&&level.nextLevel==='aal2'){
+      mfaChallenge=mfaFactors.find(f=>f.status==='verified')||null;
+      if(mfaChallenge){me=null;wp=cp=null;render();return}
+    }
+  }
+  mfaChallenge=null;
+  await loadMe();await loadData();render();
+}
 
 function accountBar(){
   if(!user||!me){$('#account').innerHTML='';return}
@@ -99,6 +114,40 @@ function accountBar(){
   $('#logout').onclick=async()=>{await sb.auth.signOut();toast('Logged out')};
 }
 
+function mfaChallengePage(){
+  return '<div class="card"><h2>Two-step verification</h2><p class="muted">Open your authenticator app, choose the RoofLink entry, and enter its current six-digit code.</p><form id="mfaLoginForm" class="formgrid"><div class="field full"><label for="mfaLoginCode">6-digit authenticator code</label><input id="mfaLoginCode" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div><div class="field full"><button class="btn primary">Verify and continue</button></div></form><p class="muted">If you cannot access your authenticator, contact RoofLink support before changing devices.</p></div>';
+}
+function securityPage(){
+  const verified=mfaFactors.filter(f=>f.status==='verified');
+  let body='';
+  if(mfaEnrollment){
+    const qr=mfaEnrollment.totp&&mfaEnrollment.totp.qr_code;
+    body='<div class="notice">Scan this QR code with Google Authenticator, Microsoft Authenticator, 1Password or another TOTP app. Then enter the six-digit code to finish setup.</div>'+(qr?'<p><img alt="RoofLink authenticator setup QR code" src="'+esc(qr)+'" style="width:220px;max-width:100%;background:white;padding:10px;border-radius:10px"></p>':'')+'<p>Manual setup key: <code>'+esc(mfaEnrollment.totp&&mfaEnrollment.totp.secret||'')+'</code></p><form id="mfaEnrollForm" class="formgrid"><div class="field full"><label for="mfaEnrollCode">6-digit code from your authenticator</label><input id="mfaEnrollCode" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></div><div class="field full"><button class="btn primary">Confirm authenticator</button><button class="btn" type="button" id="cancelMfaEnroll">Cancel</button></div></form>';
+  } else {
+    body=verified.length?'<div class="notice">Authenticator protection is enabled for this account. RoofLink will ask for a code after your password when you sign in.</div>'+verified.map(f=>'<div class="job"><b>'+esc(f.friendly_name||'Authenticator app')+'</b><p class="muted">Verified authenticator</p><button class="btn" data-remove-factor="'+esc(f.id)+'">Remove this authenticator</button></div>').join(''):'<div class="notice">Authenticator protection is currently off. Turn it on to add a second sign-in check.</div>';
+    body+='<div class="actions"><button class="btn primary" id="startMfaEnroll">'+(verified.length?'Add another authenticator':'Set up authenticator app')+'</button></div><p class="muted">Tip: you can register a second authenticator on a backup device. Keep your phone and setup key private.</p>';
+  }
+  return '<div class="card"><h2>Account security</h2><p class="muted">Use an authenticator app to protect your RoofLink account with a time-based six-digit code.</p>'+body+'</div>';
+}
+async function loadMfaFactors(){const {data,error}=await sb.auth.mfa.listFactors();if(error)return fail(error,'Could not load authenticators');mfaFactors=data.totp||[];}
+async function startMfaEnroll(){
+  const {data,error}=await sb.auth.mfa.enroll({factorType:'totp',friendlyName:'RoofLink authenticator'});
+  if(error)return fail(error,'Could not start authenticator setup');
+  mfaEnrollment=data;render();
+}
+async function verifyMfa(factorId,code){
+  const {data:challenge,error:challengeError}=await sb.auth.mfa.challenge({factorId});
+  if(challengeError)throw challengeError;
+  const {error}=await sb.auth.mfa.verify({factorId,challengeId:challenge.id,code:code.trim()});
+  if(error)throw error;
+}
+function bindMfa(){
+  const login=$('#mfaLoginForm');if(login)login.onsubmit=async e=>{e.preventDefault();const btn=login.querySelector('button');btn.disabled=true;try{await verifyMfa(mfaChallenge.id,new FormData(login).get('code'));mfaChallenge=null;toast('Authenticator verified');await refresh()}catch(err){fail(err,'Code not accepted')}finally{btn.disabled=false}};
+  const enroll=$('#mfaEnrollForm');if(enroll)enroll.onsubmit=async e=>{e.preventDefault();const btn=enroll.querySelector('button.primary');btn.disabled=true;try{await verifyMfa(mfaEnrollment.id,new FormData(enroll).get('code'));mfaEnrollment=null;await loadMfaFactors();toast('Authenticator protection enabled');await refresh()}catch(err){fail(err,'Could not verify authenticator code')}finally{btn.disabled=false}};
+  const start=$('#startMfaEnroll');if(start)start.onclick=startMfaEnroll;
+  const cancel=$('#cancelMfaEnroll');if(cancel)cancel.onclick=()=>{mfaEnrollment=null;render()};
+  document.querySelectorAll('[data-remove-factor]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this authenticator from your RoofLink account?'))return;const {error}=await sb.auth.mfa.unenroll({factorId:b.dataset.removeFactor});if(error)return fail(error,'Could not remove authenticator');await loadMfaFactors();toast('Authenticator removed');await refresh()});
+}
 function authPage(){
   if(recovering)return '<div class="card"><h2>Choose a new password</h2><form id="newPassForm" class="formgrid"><div class="field full"><label for="np">New password (8+ characters)</label><input id="np" name="password" type="password" minlength="8" required autocomplete="new-password"></div><div class="field full"><button class="btn primary">Save new password</button></div></form></div>';
   const tabs='<div class="role" role="tablist" style="margin-bottom:14px"><button type="button" class="'+(authMode==='signin'?'active':'')+'" data-mode="signin">Log in</button><button type="button" class="'+(authMode==='signup'?'active':'')+'" data-mode="signup">Create account</button></div>';
@@ -121,7 +170,7 @@ function bindAuth(){
 /* ---------- shared bits ---------- */
 function nav(){
   if(!me){$('#nav').innerHTML='';return}
-  const list=pages[me.role]||[];
+  const list=[...(pages[me.role]||[]),['security','Security']];
   $('#nav').innerHTML=list.map(([id,label])=>'<button data-page="'+id+'" class="'+(page===id?'active':'')+'">'+label+'</button>').join('');
   $('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.page));
 }
@@ -215,19 +264,21 @@ function hero(){
 function render(){
   accountBar();nav();hero();
   if(!sb){$('#view').innerHTML='<div class="empty">RoofLink could not load. Check your connection and refresh.</div>';return}
+  if(user&&mfaChallenge){$('#view').innerHTML=mfaChallengePage();bindMfa();return}
   if(!user||!me||recovering){
     if(page==='help'){$('#view').innerHTML=helpPage();bindHelp();return}
     $('#view').innerHTML=authPage();bindAuth();return;
   }
   const r=role();
   const views={
-    worker:{dashboard:workerDash,jobs:workerJobs,applications:workerApps,profile:workerProfile,messages:messagesPage,help:helpPage},
-    company:{dashboard:companyDash,post:postPage,jobs:companyJobs,applications:companyApps,company:companyProfile,messages:messagesPage},
-    customer:{dashboard:customerDash,request:requestPage,quotes:quotesPage}
+    worker:{dashboard:workerDash,jobs:workerJobs,applications:workerApps,profile:workerProfile,messages:messagesPage,help:helpPage,security:securityPage},
+    company:{dashboard:companyDash,post:postPage,jobs:companyJobs,applications:companyApps,company:companyProfile,messages:messagesPage,security:securityPage},
+    customer:{dashboard:customerDash,request:requestPage,quotes:quotesPage,security:securityPage},
+    admin:{security:securityPage}
   }[r]||{};
   const fn=views[page]||views.dashboard||(()=>'<div class="empty">This account type has no pages yet.</div>');
   $('#view').innerHTML=fn();
-  bindForms();bindHelp();
+  bindForms();bindHelp();bindMfa();
 }
 function bindHelp(){
   const hf=$('#helpForm');if(!hf)return;
