@@ -367,3 +367,17 @@ begin
       limit 200) x), '[]'::jsonb)
   );
 end $$;
+
+-- rooflink_admin_mfa_reset (Dec 19, 2026)
+create or replace function public.rl_admin_reset_mfa(p_user uuid)
+returns integer language plpgsql security definer set search_path = ''
+as $$
+declare n integer;
+begin
+  if not private.is_admin() then raise exception 'Admins only'; end if;
+  delete from auth.mfa_factors where user_id = p_user;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function public.rl_admin_reset_mfa(uuid) from public, anon;
+grant execute on function public.rl_admin_reset_mfa(uuid) to authenticated;

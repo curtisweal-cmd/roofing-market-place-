@@ -3,7 +3,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 // RoofLink "Roofer Help": answers roofing questions for signed-in users.
 // Tries free AI services first and Gemini last. Add any of these as Supabase
 // Edge Function secrets; services with no key are skipped:
-//   GROQ_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY
+//   GROQ_API_KEY, OPENROUTER_API_KEY (free), AI_GATEWAY_API_KEY (Vercel AI Gateway,
+//   optional ROOFLINK_AI_MODEL), GEMINI_API_KEY (last)
 // Each account may ask 30 questions a day.
 
 const cors = {
@@ -42,9 +43,10 @@ async function ask(question: string) {
     if (!r.ok) throw new Error(`${id} ${r.status}: ${d?.error?.message || "error"}`);
     return String(d?.choices?.[0]?.message?.content || "");
   };
-  const groq = env("GROQ_API_KEY"), or = env("OPENROUTER_API_KEY"), gem = env("GEMINI_API_KEY");
+  const groq = env("GROQ_API_KEY"), or = env("OPENROUTER_API_KEY"), gw = env("AI_GATEWAY_API_KEY"), gem = env("GEMINI_API_KEY");
   if (groq) tries.push(["groq", openAi("groq", "https://api.groq.com/openai/v1/chat/completions", groq, env("GROQ_MODEL") || "openai/gpt-oss-120b")]);
   if (or) tries.push(["openrouter", openAi("openrouter", "https://openrouter.ai/api/v1/chat/completions", or, env("OPENROUTER_MODEL") || "openrouter/free")]);
+  if (gw) tries.push(["vercel-gateway", openAi("vercel-gateway", "https://ai-gateway.vercel.sh/v1/chat/completions", gw, env("ROOFLINK_AI_MODEL") || "openai/gpt-6-astra")]);
   if (gem) tries.push(["gemini", async () => {
     const model = env("AI_MODEL") || "gemini-3.8-flash";
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {

@@ -54,4 +54,4 @@ No Supabase URL, public key, service-role key or database password is stored in 
 
 ## Roofer Help (AI)
 
-Roofer Help is the Supabase Edge Function `supabase/functions/roofer-help`. It answers signed-in users only, 30 questions per account per day. It tries free AI services first and Gemini last; add any of these as Edge Function secrets in the Supabase project: `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`. No AI key is ever placed in browser code.
+Roofer Help is the Supabase Edge Function `supabase/functions/roofer-help`. It answers signed-in users only, 30 questions per account per day. It tries free AI services first, then Vercel AI Gateway, and Gemini last; add any of these as Edge Function secrets in the Supabase project: `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `AI_GATEWAY_API_KEY` (optional `ROOFLINK_AI_MODEL`), `GEMINI_API_KEY`. No AI key is ever placed in browser code.
