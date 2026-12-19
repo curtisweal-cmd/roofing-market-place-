@@ -51,3 +51,16 @@ Review the policies with separate test accounts and test both allowed and denied
 6. Verify safety tickets and commercial experience, then run mobile, accessibility and end-to-end tests.
 
 No Supabase URL, public key, service-role key or database password is stored in this repository.
+
+## Vercel AI Gateway — Roofer Help
+
+The optional Roofer Help endpoint is a Vercel Node.js serverless function at `/api/roofer-help`. The browser sends only the question; the gateway credential stays server-side.
+
+1. Import this repository into Vercel and deploy it.
+2. In the Vercel project, add `AI_GATEWAY_API_KEY` as an encrypted environment variable for Preview and Production (and Development if needed).
+3. Optionally set `ROOFLINK_AI_MODEL` to a model slug enabled for your AI Gateway team. The default is `openai/gpt-6-astra`.
+4. Set an AI Gateway budget/spend limit before inviting users.
+5. Redeploy after adding or changing environment variables.
+6. Test the Roofer Help form on the deployed Vercel domain. The key must never be placed in `index.html`, browser storage, or a `NEXT_PUBLIC_*` variable.
+
+The endpoint validates request size, uses a best-effort per-instance rate limit, and does not log prompts. The in-memory rate limit is not a substitute for a shared production rate limiter. Do not expose this endpoint publicly at scale until authentication and durable abuse controls are implemented.
