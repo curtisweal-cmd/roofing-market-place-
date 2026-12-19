@@ -138,3 +138,6 @@ drop trigger if exists quote_requests_protect_initial_status on public.quote_req
 create trigger quote_requests_protect_initial_status
 before insert on public.quote_requests
 for each row execute function public.protect_moderated_fields();
+
+-- The sign-up trigger function must not be callable through the API.
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
