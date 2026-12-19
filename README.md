@@ -14,7 +14,7 @@ A free early-access roofing marketplace for Edmonton, Spruce Grove and surroundi
 
 ## Current status
 
-The browser app is still a front-end preview. Until Supabase is connected, forms save only in the current browser's local storage. Accounts, shared listings, applications, quote delivery and messaging are not live yet. Do not treat locally saved demo data as real marketplace activity.
+The app is live on GitHub Pages and connected to Supabase project `jwggqqjfpbkrddaqpgjb`: real sign-up and login for workers, companies and customers, shared job posts, applications, safety tickets, quote requests and matched messaging. Companies must be verified by RoofLink before they can post jobs.
 
 ## Supabase setup
 
@@ -52,15 +52,6 @@ Review the policies with separate test accounts and test both allowed and denied
 
 No Supabase URL, public key, service-role key or database password is stored in this repository.
 
-## Vercel AI Gateway — Roofer Help
+## Roofer Help (AI)
 
-The optional Roofer Help endpoint is a Vercel Node.js serverless function at `/api/roofer-help`. The browser sends only the question; the gateway credential stays server-side.
-
-1. Import this repository into Vercel and deploy it.
-2. In the Vercel project, add `AI_GATEWAY_API_KEY` as an encrypted environment variable for Preview and Production (and Development if needed).
-3. Optionally set `ROOFLINK_AI_MODEL` to a model slug enabled for your AI Gateway team. The default is `openai/gpt-6-astra`.
-4. Set an AI Gateway budget/spend limit before inviting users.
-5. Redeploy after adding or changing environment variables.
-6. Test the Roofer Help form on the deployed Vercel domain. The key must never be placed in `index.html`, browser storage, or a `NEXT_PUBLIC_*` variable.
-
-The endpoint validates request size, uses a best-effort per-instance rate limit, and does not log prompts. The in-memory rate limit is not a substitute for a shared production rate limiter. Do not expose this endpoint publicly at scale until authentication and durable abuse controls are implemented.
+Roofer Help is the Supabase Edge Function `supabase/functions/roofer-help`. It answers signed-in users only, 30 questions per account per day. It tries free AI services first and Gemini last; add any of these as Edge Function secrets in the Supabase project: `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`. No AI key is ever placed in browser code.
