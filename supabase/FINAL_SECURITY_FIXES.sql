@@ -169,3 +169,22 @@ with check (auth.uid() = user_id);
 -- The existing verification triggers prevent authenticated users from
 -- changing profile_verified or verified after insertion. The INSERT checks
 -- above prevent setting either flag to true at creation time.
+
+
+-- The base schema also allowed companies to delete their own jobs.
+-- Restrict deletion to verified companies so every client-side job write
+-- operation is covered by the company verification gate.
+drop policy if exists "company deletes own jobs" on public.jobs;
+create policy "verified company deletes own jobs"
+on public.jobs for delete
+using (
+  auth.uid() = company_id
+  and exists (
+    select 1
+    from public.profiles p
+    join public.company_profiles cp on cp.user_id = p.id
+    where p.id = auth.uid()
+      and p.role = 'company'
+      and cp.verified = true
+  )
+);
