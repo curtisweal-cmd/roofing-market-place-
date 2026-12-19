@@ -11,6 +11,7 @@ A first-pass multi-portal roofing marketplace for Edmonton, Spruce Grove and sur
 - Customer demo quote request form.
 - Worker profile form and basic message/billing screens.
 - Supabase starter schema with row-level security policies.
+- Additional SQL onboarding/security patch: automatic account-profile creation and application-gated company access to worker profiles and matched-conversation messaging.
 
 ## Current status — important
 
@@ -24,10 +25,11 @@ The current `index.html` can be hosted as a static site (GitHub Pages, Netlify, 
 
 1. Create a Supabase project.
 2. Open **SQL Editor** and run `supabase/schema.sql`.
-3. Configure Authentication (email/password first; add OAuth later if wanted).
-4. Add signup logic that creates a `profiles` row and the matching worker/company profile.
+3. Run `supabase/SECURITY_PATCH.sql` to add automatic profile creation on signup and tighten worker-profile and messaging access.
+4. Configure Authentication (email/password first; add OAuth later if wanted).
+5. The signup trigger in `SECURITY_PATCH.sql` creates the `profiles` row and matching worker/company profile automatically. Pass `role` (`worker`, `company`, or `customer`) and optional `display_name` in Supabase Auth user metadata.
 5. Add private Storage buckets and policies before enabling worker-ticket or customer roof-photo uploads.
-6. Review every RLS policy with test accounts for worker, company, customer and admin before launch.
+6. Review every RLS policy with separate worker, company and customer test accounts before launch. Confirm customers cannot query worker profiles or safety-ticket records.
 
 The schema deliberately separates the two roofing trades. Journeyman workers can set both trade flags. Commercial experience can only be required on a Commercial job. Safety tickets can be required on either trade. Customer-facing views must never expose worker profiles.
 
