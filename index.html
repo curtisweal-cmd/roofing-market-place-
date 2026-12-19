@@ -31,7 +31,7 @@ const TRADE={flat_roofing:'Flat roofing',shingling:'Shingling'},SITE={residentia
 const APPSTAT={submitted:'Submitted',reviewing:'Reviewing',accepted:'Accepted',declined:'Declined',withdrawn:'Withdrawn'};
 const ACTIVE=['submitted','reviewing','accepted'];
 let user=null,me=null,wp=null,cp=null,page='dashboard',authMode='signin',signupRole='worker',recovering=false;
-let mfaChallenge=null,mfaFactors=[],mfaEnrollment=null;
+let mfaChallenge=null,mfaFactors=[],mfaEnrollment=null,isAdmin=false,adminData=null,adminTab='companies';
 let jobs=[],apps=[],tickets=[],requests=[],msgs=[],applicantProfiles={};
 
 const $=s=>document.querySelector(s);
@@ -104,7 +104,10 @@ async function refresh(){
     }
   }
   mfaChallenge=null;
-  await loadMe();await loadData();render();
+  await loadMe();
+  if(user&&me){const {data}=await sb.rpc('rl_is_admin');isAdmin=data===true}else isAdmin=false;
+  if(page==='admin'&&isAdmin)await loadAdmin();
+  await loadData();render();
 }
 
 function accountBar(){
@@ -171,7 +174,7 @@ function bindAuth(){
 /* ---------- shared bits ---------- */
 function nav(){
   if(!me){$('#nav').innerHTML='';return}
-  const list=[...(pages[me.role]||[]),['security','Security']];
+  const list=[...(pages[me.role]||[]),...(isAdmin?[['admin','Admin']]:[]),['account','Account']];
   $('#nav').innerHTML=list.map(([id,label])=>'<button data-page="'+id+'" class="'+(page===id?'active':'')+'">'+label+'</button>').join('');
   $('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.page));
 }
@@ -202,7 +205,7 @@ async function applyTo(id){
   toast('Application sent');await loadData();go('applications');
 }
 function workerApps(){
-  return '<div class="card"><h2>My applications</h2>'+(apps.length?apps.map(a=>{const j=a.jobs||{};return '<div class="job"><b>'+esc(j.title||'Job no longer listed')+'</b><p class="muted">'+esc(j.company_name||'')+' · '+esc(TRADE[j.trade]||'')+' · '+esc(j.location||'')+' · <span class="status">'+esc(APPSTAT[a.status])+'</span></p>'+(ACTIVE.includes(a.status)?'<button class="btn" onclick="go(\'messages\')">Messages</button>':'')+'</div>'}).join(''):'<div class="empty">You have not applied to any jobs yet. Tap Find work.</div>')+'</div>';
+  return '<div class="card"><h2>My applications</h2>'+(apps.length?apps.map(a=>{const j=a.jobs||{};return '<div class="job"><b>'+esc(j.title||'Job no longer listed')+'</b><p class="muted">'+esc(j.company_name||'')+' · '+esc(TRADE[j.trade]||'')+' · '+esc(j.location||'')+' · <span class="status">'+esc(APPSTAT[a.status])+'</span></p>'+(ACTIVE.includes(a.status)?'<div class="actions"><button class="btn" onclick="go(\'messages\')">Messages</button><button class="btn ghost" onclick="withdrawApp(\''+a.id+'\')">Withdraw</button></div>':'')+'</div>'}).join(''):'<div class="empty">You have not applied to any jobs yet. Tap Find work.</div>')+'</div>';
 }
 function workerProfile(){
   const t=wp?(wp.journeyman_both?'both':wp.flat_roofing&&!wp.shingling?'flat_roofing':wp.shingling&&!wp.flat_roofing?'shingling':wp.flat_roofing&&wp.shingling?'both_trades':''):'';
@@ -255,6 +258,44 @@ function helpPage(){return '<div class="help-card"><div class="eyebrow">No phone
 function showHelp(topic){const answers={apply:'HOW TO APPLY\n1. Log in as a Worker.\n2. Tap “Find work”.\n3. Check whether the job is Flat roofing or Shingling.\n4. Tap the green “Apply” button.\n5. Your application shows under “My applications”.\n\nYou can only apply to jobs in the trade on your profile.',find:'HOW TO FIND WORK\n1. Log in as a Worker.\n2. Tap “Find work”.\n3. Use the Flat roofing / Shingling buttons to filter.\n4. Read the location, experience and safety tickets needed.',profile:'HOW TO SET UP YOUR PROFILE\n1. Tap “My profile”.\n2. Enter your name and the town you work from.\n3. Choose your trade.\n4. Add your years of experience.\n5. Tap “Save profile”, then add your safety tickets on the right.\n\nCustomers cannot see your profile.',message:'HOW TO USE MESSAGES\n1. Apply to a job first.\n2. Tap “Messages”.\n3. Each job you applied to has its own conversation with that company.\n4. Type your message and tap Send.',phone:'USING THIS PAGE ON YOUR PHONE\n• Tap a button once. You do not need to double-tap.\n• Scroll by sliding one finger up or down.\n• If the words are too small, tap “Make text bigger” near the top.\n• You can use your phone keyboard microphone to speak instead of typing.\n• To go back, tap one of the menu buttons near the top.\n\nTake your time. There is no rush.',person:'NEED A REAL PERSON?\nRoofLink does not have a support phone line yet. A clear way to contact support will be added before public launch. Never send passwords, banking details, or ID documents through RoofLink.'};$('#helpAnswer').textContent=answers[topic]||'Choose one of the help topics above.'}
 function answerHelp(q){let s=q.toLowerCase();if(/apply|application/.test(s))return showHelp('apply');if(/find|look|work|job/.test(s))return showHelp('find');if(/profile|experience|ticket|safety/.test(s))return showHelp('profile');if(/message|chat|talk/.test(s))return showHelp('message');if(/phone|tap|button|screen|text|small|type|speak/.test(s))return showHelp('phone');if(/person|human|call/.test(s))return showHelp('person');$('#helpAnswer').textContent='I can help with finding work, applying, your profile, messages, or using this page on your phone. Tap one of the big green help buttons above.'}
 
+
+/* ---------- account ---------- */
+function accountPage(){
+  const roleName={worker:'Worker',company:'Company',customer:'Customer',admin:'Admin'}[me.role]||me.role;
+  return '<div class="grid"><div class="card span6"><h2>Your account</h2><p><b>'+esc(me.display_name||'')+'</b></p><p class="muted">'+esc(user.email)+' · '+esc(roleName)+' account'+(isAdmin?' · RoofLink admin':'')+'</p><p class="muted">Member since '+esc(new Date(me.created_at).toLocaleDateString())+'</p>'
+  +'<form id="nameForm" class="formgrid" style="margin-top:10px"><div class="field full"><label for="an">'+(me.role==='company'?'Contact name':'Display name')+'</label><input id="an" name="display_name" maxlength="80" value="'+esc(me.display_name)+'"></div><div class="field full"><button class="btn">Save name</button></div></form>'
+  +'<div class="actions"><button class="btn ghost" id="acctLogout" type="button">Log out</button></div></div>'
+  +'<div class="card span6"><h2>Sign-in details</h2><form id="pwForm" class="formgrid"><div class="field full"><label for="ap">New password (8+ characters)</label><input id="ap" name="password" type="password" minlength="8" required autocomplete="new-password"></div><div class="field full"><label for="ap2">Type it again</label><input id="ap2" name="password2" type="password" minlength="8" required autocomplete="new-password"></div><div class="field full"><button class="btn primary">Change password</button></div></form>'
+  +'<form id="emailForm" class="formgrid" style="margin-top:14px"><div class="field full"><label for="ae">New email address</label><input id="ae" name="email" type="email" required autocomplete="email"></div><div class="field full"><button class="btn">Change email</button></div></form><p class="muted">We\'ll send a confirmation link to the new address. Your email stays the same until you tap it.</p></div>'
+  +'<div class="span12">'+securityPage()+'</div>'
+  +'<div class="card span12"><h2>Delete account</h2><p class="muted">This permanently deletes your RoofLink account'+(me.role==='company'?', your job posts and their applications':me.role==='worker'?', your profile, tickets and applications':', your quote requests')+', and your messages. It can\'t be undone.</p><form id="deleteForm" class="formgrid"><div class="field"><label for="ad">Type DELETE to confirm</label><input id="ad" name="confirm" autocomplete="off"></div><div class="field" style="justify-content:flex-end"><button class="btn" style="border-color:var(--red);color:var(--red)">Delete my account</button></div></form></div></div>';
+}
+function bindAccount(){
+  const lo=$('#acctLogout');if(lo)lo.onclick=async()=>{await sb.auth.signOut();toast('Logged out')};
+  const nf=$('#nameForm');if(nf)nf.onsubmit=async e=>{e.preventDefault();const v=new FormData(nf).get('display_name').trim();const {error}=await sb.from('profiles').update({display_name:v||null,updated_at:new Date().toISOString()}).eq('id',user.id);if(error)return fail(error,'Could not save');toast('Name saved');refresh()};
+  const pf=$('#pwForm');if(pf)pf.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(pf));if(d.password!==d.password2)return toast('The two passwords don\'t match');const {error}=await sb.auth.updateUser({password:d.password});if(error)return fail(error,'Could not change password');pf.reset();toast('Password changed')};
+  const ef=$('#emailForm');if(ef)ef.onsubmit=async e=>{e.preventDefault();const em=new FormData(ef).get('email').trim();const {error}=await sb.auth.updateUser({email:em},{emailRedirectTo:location.origin+location.pathname});if(error)return fail(error,'Could not change email');ef.reset();toast('Check '+em+' for a confirmation link')};
+  const df=$('#deleteForm');if(df)df.onsubmit=async e=>{e.preventDefault();if(new FormData(df).get('confirm').trim()!=='DELETE')return toast('Type DELETE in capitals to confirm');if(!confirm('Delete your RoofLink account for good?'))return;const {error}=await sb.rpc('rl_delete_my_account');if(error)return fail(error,'Could not delete account');await sb.auth.signOut();toast('Your account was deleted')};
+}
+async function withdrawApp(id){if(!confirm('Withdraw this application?'))return;const {error}=await sb.from('applications').update({status:'withdrawn'}).eq('id',id);if(error)return fail(error,'Could not withdraw');toast('Application withdrawn');await loadData();render()}
+
+/* ---------- admin ---------- */
+async function loadAdmin(){const {data,error}=await sb.rpc('rl_admin_overview');if(error){fail(error,'Admin');adminData=null;return}adminData=data}
+function adminPage(){
+  if(!isAdmin)return '<div class="empty">Admins only.</div>';
+  if(!adminData){setTimeout(async()=>{await loadAdmin();render()},0);return '<div class="empty">Loading admin…</div>'}
+  const d=adminData,c=d.counts||{};
+  const tile=(n,l)=>'<div class="card"><div class="muted">'+l+'</div><div class="metric">'+esc(n)+'</div></div>';
+  const tabs=[['companies','Companies ('+d.companies.filter(x=>!x.verified).length+' to check)'],['tickets','Tickets ('+d.tickets.filter(x=>x.verification_status!=='verified'&&x.verification_status!=='rejected').length+' to check)'],['workers','Workers'],['quotes','Quote requests']];
+  let body='';
+  if(adminTab==='companies')body=d.companies.length?d.companies.map(x=>'<div class="job"><div class="jobhead"><div><b>'+esc(x.legal_name)+'</b> '+(x.verified?'<span class="tag">Verified</span>':'<span class="tag" style="color:var(--red)">Not verified</span>')+'</div><span class="status">'+esc(x.jobs)+' jobs</span></div><p class="muted">'+esc(x.display_name||'')+' · '+esc(x.email)+' · '+esc(x.service_area||'No service area')+' · joined '+esc(new Date(x.created_at).toLocaleDateString())+'</p><div class="actions">'+(x.verified?'<button class="btn" onclick="adminDo(\'rl_admin_set_company_verified\',{p_user:\''+x.user_id+'\',p_verified:false})">Remove verification</button>':'<button class="btn primary" onclick="adminDo(\'rl_admin_set_company_verified\',{p_user:\''+x.user_id+'\',p_verified:true})">Verify company</button>')+'</div></div>').join(''):'<div class="empty">No companies yet.</div>';
+  if(adminTab==='tickets')body=d.tickets.length?d.tickets.map(x=>'<div class="job"><div class="jobhead"><div><b>'+esc(x.ticket_name)+'</b> · '+esc(x.worker_name||'Worker')+'</div><span class="status">'+esc(x.verification_status)+'</span></div><p class="muted">'+esc(x.issuer||'Issuer not given')+(x.expires_on?' · expires '+esc(x.expires_on):'')+'</p><div class="actions">'+(x.verification_status!=='verified'?'<button class="btn primary" onclick="adminDo(\'rl_admin_set_ticket_status\',{p_id:\''+x.id+'\',p_status:\'verified\'})">Mark verified</button>':'')+(x.verification_status!=='rejected'?'<button class="btn" onclick="adminDo(\'rl_admin_set_ticket_status\',{p_id:\''+x.id+'\',p_status:\'rejected\'})">Reject</button>':'')+'</div></div>').join(''):'<div class="empty">No safety tickets yet.</div>';
+  if(adminTab==='workers')body=d.workers.length?d.workers.map(x=>'<div class="job"><div class="jobhead"><div><b>'+esc(x.display_name||'Worker')+'</b> '+(x.verified?'<span class="tag">Verified</span>':'')+'</div><span class="status">'+esc(x.years_experience)+' yrs</span></div><p class="muted">'+esc(x.email)+' · '+esc(x.home_base||'')+' · '+esc(x.journeyman_both?'Journeyman — both trades':[x.flat_roofing&&'Flat roofing',x.shingling&&'Shingling'].filter(Boolean).join(' & ')||'No trade set')+'</p><div class="actions">'+(x.verified?'<button class="btn" onclick="adminDo(\'rl_admin_set_worker_verified\',{p_user:\''+x.user_id+'\',p_verified:false})">Remove verification</button>':'<button class="btn primary" onclick="adminDo(\'rl_admin_set_worker_verified\',{p_user:\''+x.user_id+'\',p_verified:true})">Verify worker</button>')+'</div></div>').join(''):'<div class="empty">No workers yet.</div>';
+  if(adminTab==='quotes')body=d.quotes.length?d.quotes.map(x=>'<div class="job"><div class="jobhead"><div><b>'+esc(TRADE[x.trade])+' · '+esc(SITE[x.project_type])+'</b> · '+esc(x.location)+'</div><span class="status">'+esc(x.status)+'</span></div><p>'+esc(x.description)+'</p><p class="muted">'+esc(x.display_name||'')+' · '+esc(x.email)+' · '+esc(new Date(x.created_at).toLocaleDateString())+'</p><div class="actions">'+['contacted','matched','closed'].filter(s=>s!==x.status).map(s=>'<button class="btn" onclick="adminDo(\'rl_admin_set_quote_status\',{p_id:\''+x.id+'\',p_status:\''+s+'\'})">Mark '+s+'</button>').join('')+'</div></div>').join(''):'<div class="empty">No quote requests yet.</div>';
+  return '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:14px;margin-bottom:14px">'+tile(c.workers,'Workers')+tile(c.companies,'Companies')+tile(c.customers,'Customers')+tile(c.open_jobs,'Open jobs')+tile(c.applications,'Applications')+tile(c.quotes,'Quotes')+'</div><div class="grid"><div class="card span12"><h2>RoofLink admin</h2><div class="role" style="margin-bottom:10px">'+tabs.map(([v,l])=>'<button type="button" class="'+(adminTab===v?'active':'')+'" onclick="adminTab=\''+v+'\';render()">'+esc(l)+'</button>').join('')+'</div>'+body+'</div></div>';
+}
+async function adminDo(fn,args){const {error}=await sb.rpc(fn,args);if(error)return fail(error,'Could not update');toast('Updated');await loadAdmin();render()}
+
 /* ---------- render ---------- */
 function hero(){
   const r=role();
@@ -272,14 +313,14 @@ function render(){
   }
   const r=role();
   const views={
-    worker:{dashboard:workerDash,jobs:workerJobs,applications:workerApps,profile:workerProfile,messages:messagesPage,help:helpPage,security:securityPage},
-    company:{dashboard:companyDash,post:postPage,jobs:companyJobs,applications:companyApps,company:companyProfile,messages:messagesPage,security:securityPage},
-    customer:{dashboard:customerDash,request:requestPage,quotes:quotesPage,security:securityPage},
-    admin:{security:securityPage}
+    worker:{dashboard:workerDash,jobs:workerJobs,applications:workerApps,profile:workerProfile,messages:messagesPage,help:helpPage,account:accountPage,security:accountPage,admin:adminPage},
+    company:{dashboard:companyDash,post:postPage,jobs:companyJobs,applications:companyApps,company:companyProfile,messages:messagesPage,account:accountPage,security:accountPage,admin:adminPage},
+    customer:{dashboard:customerDash,request:requestPage,quotes:quotesPage,account:accountPage,security:accountPage,admin:adminPage},
+    admin:{dashboard:accountPage,account:accountPage,security:accountPage,admin:adminPage}
   }[r]||{};
   const fn=views[page]||views.dashboard||(()=>'<div class="empty">This account type has no pages yet.</div>');
   $('#view').innerHTML=fn();
-  bindForms();bindHelp();bindMfa();
+  bindForms();bindHelp();bindMfa();bindAccount();
 }
 function bindHelp(){
   const hf=$('#helpForm');if(!hf)return;
