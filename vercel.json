@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/roofer-help.js": {
+      "maxDuration": 15
+    }
+  }
+}
