@@ -88,3 +88,83 @@ with check (
 
 -- No client-side message edits. Add a narrowly scoped read-receipt function
 -- later if the UI needs read receipts; this avoids allowing body rewrites.
+
+-- Launch hardening: prevent users from changing privileged account state.
+-- Authenticated users cannot promote themselves or change their account role.
+create or replace function public.prevent_profile_role_change()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if auth.uid() is not null and new.role is distinct from old.role then
+    raise exception 'Account roles cannot be changed by the account owner';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_profile_role on public.profiles;
+create trigger protect_profile_role
+before update on public.profiles
+for each row execute function public.prevent_profile_role_change();
+
+-- A worker must never be able to self-verify a safety ticket.
+-- Verification is reserved for a trusted server/admin process.
+drop policy if exists "worker manages own tickets" on public.worker_safety_tickets;
+drop policy if exists "worker reads own tickets" on public.worker_safety_tickets;
+drop policy if exists "worker submits unverified tickets" on public.worker_safety_tickets;
+drop policy if exists "worker deletes own tickets" on public.worker_safety_tickets;
+drop policy if exists "company reads applicant verified tickets" on public.worker_safety_tickets;
+
+create policy "worker reads own tickets"
+on public.worker_safety_tickets for select
+using (auth.uid() = worker_id);
+
+create policy "worker submits unverified tickets"
+on public.worker_safety_tickets for insert
+with check (
+  auth.uid() = worker_id
+  and verification_status = 'unverified'
+);
+
+create policy "worker deletes own tickets"
+on public.worker_safety_tickets for delete
+using (auth.uid() = worker_id);
+
+-- Companies may see verified safety-ticket records only for workers who
+-- applied to one of their jobs. Customers receive no ticket access.
+create policy "company reads applicant verified tickets"
+on public.worker_safety_tickets for select
+using (
+  verification_status = 'verified'
+  and exists (
+    select 1
+    from public.applications a
+    join public.jobs j on j.id = a.job_id
+    where a.worker_id = worker_safety_tickets.worker_id
+      and j.company_id = auth.uid()
+  )
+);
+
+-- Keep application ownership fixed after submission; companies may update
+-- application status, but cannot transfer an application to another worker/job.
+create or replace function public.prevent_application_reassignment()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if auth.uid() is not null
+     and (new.worker_id is distinct from old.worker_id
+       or new.job_id is distinct from old.job_id) then
+    raise exception 'Application worker and job cannot be changed';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_application_identity on public.applications;
+create trigger protect_application_identity
+before update on public.applications
+for each row execute function public.prevent_application_reassignment();
