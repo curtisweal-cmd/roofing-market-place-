@@ -105,3 +105,59 @@ for each row execute function public.protect_safety_ticket_verification_fields()
 
 -- NOTE: This migration intentionally does not grant client UPDATE access to
 -- safety tickets. Admin verification must use a trusted server-side process.
+
+
+-- Prevent account owners from creating, deleting, or replacing verification
+-- profiles to bypass the administrator-controlled verification workflow.
+-- The original schema used FOR ALL policies, which also permitted INSERT
+-- with verified=true and DELETE followed by recreation.
+
+drop policy if exists "worker manages own profile" on public.worker_profiles;
+drop policy if exists "worker reads own profile" on public.worker_profiles;
+drop policy if exists "worker creates own unverified profile" on public.worker_profiles;
+drop policy if exists "worker updates own profile" on public.worker_profiles;
+
+create policy "worker reads own profile"
+on public.worker_profiles for select
+using (auth.uid() = user_id);
+
+create policy "worker creates own unverified profile"
+on public.worker_profiles for insert
+with check (
+  auth.uid() = user_id
+  and profile_verified = false
+);
+
+create policy "worker updates own profile"
+on public.worker_profiles for update
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
+
+-- No client DELETE policy is intentionally created for worker_profiles.
+-- Trusted account-administration operations can handle account removal.
+
+drop policy if exists "company manages own profile" on public.company_profiles;
+drop policy if exists "company reads own profile" on public.company_profiles;
+drop policy if exists "company creates own unverified profile" on public.company_profiles;
+drop policy if exists "company updates own profile" on public.company_profiles;
+
+create policy "company reads own profile"
+on public.company_profiles for select
+using (auth.uid() = user_id);
+
+create policy "company creates own unverified profile"
+on public.company_profiles for insert
+with check (
+  auth.uid() = user_id
+  and verified = false
+);
+
+create policy "company updates own profile"
+on public.company_profiles for update
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
+
+-- No client DELETE policy is intentionally created for company_profiles.
+-- The existing verification triggers prevent authenticated users from
+-- changing profile_verified or verified after insertion. The INSERT checks
+-- above prevent setting either flag to true at creation time.
